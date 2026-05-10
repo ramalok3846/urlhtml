@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>리다이렉트 생성기 및 데모</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        purple: {
+                            50: '#faf5ff',
+                            100: '#f3e8ff',
+                            500: '#a855f7',
+                            600: '#9333ea',
+                            700: '#7e22ce',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* SVG 애니메이션 원형 프로그래스 바 (테스트 화면용) */
+        .circle-container {
+            position: relative; width: 120px; height: 120px; margin: 0 auto 1.5rem auto;
+        }
+        .svg-circle {
+            transform: rotate(-90deg); width: 120px; height: 120px;
+        }
+        .circle-track, .circle-progress {
+            fill: transparent; stroke-width: 8; stroke-linecap: round;
+        }
+        .circle-track { stroke: #f3e8ff; }
+        .circle-progress { 
+            stroke: #a855f7; 
+            stroke-dasharray: 314.16; 
+            stroke-dashoffset: 0; 
+        }
+        .time-text {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            font-size: 2.5rem; font-weight: 800; color: #9333ea;
+        }
+        
+        /* 모달 애니메이션 */
+        .modal-enter { opacity: 0; }
+        .modal-enter-active { opacity: 1; transition: opacity 300ms; }
+        .modal-scale-enter { transform: scale(0.9); }
+        .modal-scale-enter-active { transform: scale(1); transition: transform 300ms cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+    </style>
+</head>
+<body class="bg-purple-50 text-gray-800 font-sans h-screen flex flex-col justify-center items-center overflow-hidden">
+
+    <!-- 설정 및 생성기 화면 -->
+    <div id="generator-screen" class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md mx-4 transition-opacity duration-300">
+        <h1 class="text-2xl font-bold text-purple-700 mb-6 text-center">리다이렉트 HTML 생성기</h1>
+        
+        <div class="mb-4">
+            <label for="targetUrl" class="block text-sm font-medium text-gray-700 mb-1">이동할 웹 주소 (URL)</label>
+            <input type="url" id="targetUrl" class="w-full px-4 py-2 border border-purple-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition-colors" value="https://">
+        </div>
+
+        <div class="mb-6">
+            <label for="delaySeconds" class="block text-sm font-medium text-gray-700 mb-1">로딩 화면 표시 시간 (초)</label>
+            <input type="number" id="delaySeconds" class="w-full px-4 py-2 border border-purple-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition-colors" value="1.5" min="0" step="0.1">
+            <p class="text-xs text-gray-500 mt-1">이 시간 후에 입력한 주소로 이동합니다. (소수점 가능)</p>
+        </div>
+
+        <div class="flex space-x-3 mb-6">
+            <button id="testBtn" class="flex-1 bg-purple-100 text-purple-700 font-semibold py-2 px-4 rounded-lg hover:bg-purple-200 transition-colors">
+                테스트하기
+            </button>
+            <button id="generateBtn" class="flex-1 bg-purple-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-purple-700 transition-colors shadow-md">
+                HTML 코드 생성
+            </button>
+        </div>
+
+        <!-- 생성된 코드 표시 영역 -->
+        <div id="codeArea" class="hidden">
+            <div class="flex justify-between items-center mb-2">
+                <label class="block text-sm font-medium text-gray-700">생성된 HTML 코드</label>
+                <div class="space-x-2">
+                    <button id="downloadBtn" class="text-xs text-white bg-purple-600 hover:bg-purple-700 font-medium px-3 py-1.5 rounded transition-colors shadow-sm">파일 다운로드</button>
+                    <button id="copyBtn" class="text-xs text-purple-600 hover:text-purple-800 font-medium bg-purple-50 px-3 py-1.5 rounded transition-colors border border-purple-100">복사하기</button>
+                </div>
+            </div>
+            <textarea id="generatedCode" class="w-full h-40 p-3 text-sm text-gray-600 bg-gray-50 border border-gray-200 rounded-lg font-mono focus:outline-none resize-none" readonly></textarea>
+        </div>
+    </div>
+
+    <!-- 리다이렉트 테스트 화면 (실제 생성될 화면과 동일하게 재현) -->
+    <div id="loading-screen" class="hidden bg-white p-8 rounded-2xl shadow-xl w-full max-w-sm mx-4 text-center flex-col items-center">
+        <div class="circle-container" id="demoCircleBlock">
+            <svg class="svg-circle">
+                <circle class="circle-track" cx="60" cy="60" r="50"></circle>
+                <circle class="circle-progress" id="demoProgress" cx="60" cy="60" r="50"></circle>
+            </svg>
+            <div class="time-text" id="demoTimer"></div>
+        </div>
+        
+        <h2 class="text-xl font-bold text-gray-800 mb-2">안전하게 이동 중입니다</h2>
+        <p class="text-sm text-gray-500 mb-6">목적지로 연결하고 있습니다.<br>잠시만 기다려주세요.</p>
+        
+        <button id="manualTestBtn" class="w-full bg-purple-600 text-white font-semibold py-3 px-4 rounded-xl hover:bg-purple-700 transition-colors shadow-md mb-4">
+            지금 바로 이동하기
+        </button>
+        
+        <button id="cancelBtn" class="mt-2 text-sm text-gray-400 hover:text-gray-600 underline">테스트 강제 취소</button>
+    </div>
+
+    <!-- 커스텀 알림 모달 -->
+    <div id="customModal" class="fixed inset-0 bg-gray-900 bg-opacity-50 hidden flex justify-center items-center z-50 transition-opacity duration-300 opacity-0">
+        <div id="modalContent" class="bg-white p-6 rounded-2xl shadow-2xl max-w-xs w-full mx-4 transform scale-95 transition-transform duration-300 text-center">
+            <div id="modalIcon" class="text-5xl mb-4"></div>
+            <h3 id="modalTitle" class="text-lg font-bold text-gray-800 mb-2">알림</h3>
+            <p id="modalMessage" class="text-sm text-gray-600 mb-6 word-break"></p>
+            <button id="modalActionBtn" class="w-full bg-purple-600 text-white font-semibold py-2.5 px-4 rounded-xl hover:bg-purple-700 transition-colors">확인</button>
+        </div>
+    </div>
+
+    <!-- 알림 메시지 (Toast) -->
+    <div id="toast" class="fixed bottom-4 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white px-4 py-2 rounded-lg shadow-lg text-sm transition-opacity duration-300 opacity-0 pointer-events-none z-50"></div>
+
+    <script>
+        // DOM 요소 참조
+        const generatorScreen = document.getElementById('generator-screen');
+        const loadingScreen = document.getElementById('loading-screen');
+        const targetUrlInput = document.getElementById('targetUrl');
+        const delaySecondsInput = document.getElementById('delaySeconds');
+        const testBtn = document.getElementById('testBtn');
+        const generateBtn = document.getElementById('generateBtn');
+        const codeArea = document.getElementById('codeArea');
+        const generatedCodeTextarea = document.getElementById('generatedCode');
+        const copyBtn = document.getElementById('copyBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const toast = document.getElementById('toast');
+        
+        // 테스트 화면 요소
+        const demoCircleBlock = document.getElementById('demoCircleBlock');
+        const demoProgress = document.getElementById('demoProgress');
+        const demoTimer = document.getElementById('demoTimer');
+        const manualTestBtn = document.getElementById('manualTestBtn');
+        const cancelBtn = document.getElementById('cancelBtn');
+
+        // 모달 요소
+        const customModal = document.getElementById('customModal');
+        const modalContent = document.getElementById('modalContent');
+        const modalIcon = document.getElementById('modalIcon');
+        const modalTitle = document.getElementById('modalTitle');
+        const modalMessage = document.getElementById('modalMessage');
+        const modalActionBtn = document.getElementById('modalActionBtn');
+
+        let animationFrameId;
+        let testTargetUrl = "";
+        let modalActionCallback = null;
+
+        // 커스텀 모달 띄우기 함수
+        function showModal(type, title, message, callback = null) {
+            modalIcon.innerHTML = type === 'success' ? '✅' : type === 'error' ? '❌' : 'ℹ️';
+            modalTitle.textContent = title;
+            modalMessage.innerHTML = message; // HTML 허용하여 줄바꿈 적용
+            modalActionCallback = callback;
+
+            customModal.classList.remove('hidden');
+            // 애니메이션을 위해 아주 짧은 지연 후 클래스 적용
+            setTimeout(() => {
+                customModal.classList.remove('opacity-0');
+                modalContent.classList.remove('scale-95');
+            }, 10);
+        }
+
+        // 모달 닫기
+        modalActionBtn.addEventListener('click', () => {
+            customModal.classList.add('opacity-0');
+            modalContent.classList.add('scale-95');
+            setTimeout(() => {
+                customModal.classList.add('hidden');
+                if (modalActionCallback) modalActionCallback();
+            }, 300);
+        });
+
+        // URL 유효성 검사
+        function validateUrl(url) {
+            if (!url || url === 'https://' || url.trim() === '') return false;
+            try {
+                new URL(url.startsWith('http') ? url : 'https://' + url);
+                return true;
+            } catch (e) {
+                return false;
+            }
+        }
+
+        function showToast(message) {
+            toast.textContent = message;
+            toast.style.opacity = '1';
+            setTimeout(() => { toast.style.opacity = '0'; }, 2000);
+        }
+
+        // 1. 테스트하기 기능
+        testBtn.addEventListener('click', () => {
+            let url = targetUrlInput.value.trim();
+            
+            if (!validateUrl(url)) {
+                showModal('error', '실패', '유효한 웹 주소를 입력해주세요.<br>(예: https://jinro2036.vercel.app)');
+                return;
+            }
+            if (!url.startsWith('http')) url = 'https://' + url;
+            testTargetUrl = url;
+            
+            let delay = parseFloat(delaySecondsInput.value) || 0;
+            
+            // UI 전환
+            generatorScreen.classList.add('hidden');
+            loadingScreen.classList.remove('hidden');
+            loadingScreen.classList.add('flex');
+            
+            if (delay <= 0) {
+                demoCircleBlock.style.display = 'none';
+                executeTestRedirect();
+            } else {
+                demoCircleBlock.style.display = 'block';
+                startDemoTimer(delay);
+            }
+        });
+
+        // 애니메이션 기반 부드러운 타이머
+        function startDemoTimer(delayInSeconds) {
+            const circumference = 2 * Math.PI * 50; 
+            const totalDuration = delayInSeconds * 1000;
+            const startTime = performance.now();
+
+            function updateTimer(currentTime) {
+                const elapsed = currentTime - startTime;
+                const remaining = Math.max(0, totalDuration - elapsed);
+                
+                // 남은 초 렌더링 (올림 처리)
+                demoTimer.textContent = Math.ceil(remaining / 1000);
+                
+                // SVG 테두리 갱신
+                const progressRatio = remaining / totalDuration;
+                const offset = circumference - (progressRatio * circumference);
+                demoProgress.style.strokeDashoffset = offset;
+
+                if (remaining > 0) {
+                    animationFrameId = requestAnimationFrame(updateTimer);
+                } else {
+                    executeTestRedirect();
+                }
+            }
+            animationFrameId = requestAnimationFrame(updateTimer);
+        }
+
+        // 테스트 성공 후 새 탭 열기
+        function executeTestRedirect() {
+            cancelAnimationFrame(animationFrameId);
+            resetDemoUI();
+            
+            showModal('success', '테스트 성공!', `설정된 주소로 이동을 시도합니다.<br><span class="text-purple-600 font-bold break-all mt-2 block">${testTargetUrl}</span><br>확인을 누르면 새 탭에서 열립니다.`, () => {
+                // 브라우저 팝업 차단을 방지하기 위해 모달 확인 버튼의 클릭 이벤트(사용자 액션) 내에서 새 창 열기
+                window.open(testTargetUrl, '_blank');
+            });
+        }
+
+        // 수동 이동 버튼 및 취소 버튼
+        manualTestBtn.addEventListener('click', executeTestRedirect);
+        cancelBtn.addEventListener('click', () => {
+            cancelAnimationFrame(animationFrameId);
+            resetDemoUI();
+        });
+
+        function resetDemoUI() {
+            loadingScreen.classList.add('hidden');
+            loadingScreen.classList.remove('flex');
+            generatorScreen.classList.remove('hidden');
+        }
+
+        function getDownloadFileName(urlStr) {
+            let urlObj;
+            try {
+                urlObj = new URL(urlStr.startsWith('http') ? urlStr : 'https://' + urlStr);
+            } catch (e) {
+                return 'redirect.html';
+            }
+
+            const hostname = urlObj.hostname.toLowerCase();
+            const knownSites = {
+                'gemini.google.com': 'Google Gemini',
+                'chatgpt.com': 'ChatGPT',
+                'claude.ai': 'Claude',
+                'lovable.dev': 'Lovable',
+                'lovable.ai': 'Lovable',
+                'github.com': 'GitHub',
+                'youtube.com': 'YouTube',
+                'naver.com': 'Naver',
+                'google.com': 'Google'
+            };
+
+            for (const [domain, name] of Object.entries(knownSites)) {
+                if (hostname.includes(domain)) return name + '.html';
+            }
+
+            let baseName = urlStr.replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '').replace(/[\\/:*?"<>|]/g, '_');
+            return (baseName.substring(0, 50) || 'redirect') + '.html';
+        }
+
+        // 2. HTML 코드 생성 (소수점 지원 애니메이션 스크립트로 개선)
+        generateBtn.addEventListener('click', () => {
+            let url = targetUrlInput.value.trim();
+            
+            if (!validateUrl(url)) {
+                showModal('error', '실패', '유효한 웹 주소를 입력해주세요.');
+                return;
+            }
+            if (!url.startsWith('http')) url = 'https://' + url;
+            let delay = parseFloat(delaySecondsInput.value) || 0;
+
+            const template = `<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>이동 중...</title>
+    <meta http-equiv="refresh" content="${Math.ceil(delay)};url=${url}">
+    <style>
+        body { 
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+            display: flex; justify-content: center; align-items: center;
+            height: 100vh; margin: 0; background-color: #faf5ff; color: #1f2937;
+        }
+        .container {
+            background: white; padding: 2.5rem; border-radius: 1.5rem;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1); 
+            text-align: center; max-width: 360px; width: 90%;
+        }
+        .circle-container { position: relative; width: 120px; height: 120px; margin: 0 auto 1.5rem auto; }
+        svg { transform: rotate(-90deg); width: 120px; height: 120px; }
+        circle { fill: transparent; stroke-width: 8; stroke-linecap: round; }
+        .bg-circle { stroke: #f3e8ff; }
+        .progress-circle { stroke: #a855f7; stroke-dasharray: 314.16; stroke-dashoffset: 0; }
+        .time-text { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 2.5rem; font-weight: 800; color: #9333ea; }
+        h1 { font-size: 1.35rem; font-weight: 700; margin-bottom: 0.5rem; color: #374151; }
+        p { font-size: 0.95rem; color: #6b7280; margin-bottom: 2rem; line-height: 1.5; }
+        .btn-manual { display: block; width: 100%; padding: 0.875rem; border-radius: 0.75rem; box-sizing: border-box; background-color: #9333ea; color: white; text-decoration: none; font-weight: 600; font-size: 1rem; transition: all 0.2s; box-shadow: 0 4px 6px -1px rgba(147, 51, 234, 0.2); }
+        .btn-manual:hover { background-color: #7e22ce; transform: translateY(-1px); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="circle-container" style="display: ${delay > 0 ? 'block' : 'none'};">
+            <svg><circle class="bg-circle" cx="60" cy="60" r="50"></circle><circle class="progress-circle" id="progress" cx="60" cy="60" r="50"></circle></svg>
+            <div class="time-text" id="timer">${Math.ceil(delay)}</div>
+        </div>
+        <h1>안전하게 이동 중입니다</h1>
+        <p>목적지로 연결하고 있습니다.<br>잠시만 기다려주세요.</p>
+        <a href="${url}" class="btn-manual">지금 바로 이동하기</a>
+    </div>
+    <script>
+        const delay = ${delay};
+        const url = "${url}";
+        if (delay > 0) {
+            const progress = document.getElementById('progress');
+            const timerEl = document.getElementById('timer');
+            const circum = 2 * Math.PI * 50; 
+            const totalMs = delay * 1000;
+            const start = performance.now();
+            function update(time) {
+                const remain = Math.max(0, totalMs - (time - start));
+                timerEl.textContent = Math.ceil(remain / 1000);
+                progress.style.strokeDashoffset = circum - ((remain / totalMs) * circum);
+                if (remain > 0) requestAnimationFrame(update);
+                else window.location.replace(url);
+            }
+            requestAnimationFrame(update);
+        } else {
+            window.location.replace(url);
+        }
+    <\/script>
+</body>
+</html>`;
+
+            generatedCodeTextarea.value = template;
+            codeArea.classList.remove('hidden');
+            setTimeout(() => { codeArea.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, 100);
+        });
+
+        // 3. 복사 및 다운로드
+        copyBtn.addEventListener('click', () => {
+            generatedCodeTextarea.select();
+            document.execCommand('copy');
+            showToast('클립보드에 복사되었습니다!');
+        });
+
+        downloadBtn.addEventListener('click', () => {
+            const code = generatedCodeTextarea.value;
+            if (!code) return;
+            let url = targetUrlInput.value.trim();
+            if (!url.startsWith('http')) url = 'https://' + url;
+            const fileName = getDownloadFileName(url);
+            
+            const blob = new Blob([code], { type: 'text/html;charset=utf-8' });
+            const blobUrl = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = blobUrl;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(blobUrl);
+            
+            showToast(`[${fileName}] 저장 완료!`);
+        });
+    </script>
+</body>
+</html>
